@@ -3,7 +3,9 @@
 Three.js geometry-native renderer, framework-neutral editing engine, and accessible
 React editor for `iso-room-schema`.
 
-Clone with `--recurse-submodules` until `iso-room-schema` is published to npm.
+The current packages are `@iso-room/three@1.0.0-rc.1` and
+`@iso-room/three-editor-react@1.0.0-rc.1`. The schema submodule keeps standalone
+development reproducible while the release candidates are prepared for npm.
 
 The default renderer uses an orthographic isometric camera (45° yaw, 35.264° elevation)
 with constrained zoom. It generates instanced floor geometry, wall and entity geometry,
@@ -22,3 +24,7 @@ asserts behavior and renderer-local screenshots rather than fragile FPS threshol
 
 Layouts round-trip solely through `iso-room-schema`, so canonical Pixi exports load
 without semantic loss and vice versa.
+
+Run `pnpm pack:check` before publishing. It builds both packages, verifies their
+tarball allowlists, installs the packed schema, engine, and editor into an
+isolated consumer, compiles TypeScript imports, and executes runtime imports.
