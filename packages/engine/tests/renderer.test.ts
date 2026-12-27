@@ -1,7 +1,7 @@
 import { Box3, InstancedMesh, Matrix4, Mesh, Vector3 } from "three";
 import type { PlacedEntity } from "iso-room-schema";
 import { describe, expect, it } from "vitest";
-import { ThreeRoomRenderer, createEmptyLayout } from "../packages/engine/src/index.js";
+import { ThreeRoomRenderer, createEmptyLayout } from "../src/index.js";
 
 const bench: PlacedEntity = {
   id: "bench", name: "Bench", assetId: "procedural.crate", roomId: "room.main",
