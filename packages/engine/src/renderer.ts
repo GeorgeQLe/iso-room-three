@@ -18,6 +18,8 @@ export class ThreeRoomRenderer {
   private frame?: number;
   private options: IsometricCameraOptions = { yaw: 45, elevation: 35.264, zoom: 1, transitionMs: 250 };
   private layout?: LayoutDocument;
+  /** Radius of a sphere around the world origin that holds the whole room. */
+  private radius = 0;
 
   mount(host: HTMLElement, options: ThreeRendererOptions = {}): void {
     this.host = host;
@@ -34,7 +36,7 @@ export class ThreeRoomRenderer {
   }
 
   render(layout: LayoutDocument, selection: ReadonlySet<string> = new Set(), route: GridPoint[] = []): void {
-    this.layout = layout; this.world.clear();
+    this.layout = layout; this.clearWorld();
     this.world.position.set(-(layout.grid.width - 1) / 2, 0, -(layout.grid.height - 1) / 2);
     const tiles = layout.floors.flatMap((floor) => floor.tiles);
     const floor = new InstancedMesh(new BoxGeometry(0.98, 0.08, 0.98), new MeshStandardMaterial({ color: 0x7891a8, roughness: 0.85 }), tiles.length);
@@ -51,7 +53,8 @@ export class ThreeRoomRenderer {
       const rotated = entity.rotation === 90 || entity.rotation === 270;
       const width = rotated ? entity.footprint.height : entity.footprint.width;
       const depth = rotated ? entity.footprint.width : entity.footprint.height;
-      const mesh = new Mesh(new BoxGeometry(width * 0.8, 0.9, depth * 0.8), new MeshStandardMaterial({
+      // The mesh is turned below, so its geometry keeps the unrotated footprint.
+      const mesh = new Mesh(new BoxGeometry(entity.footprint.width * 0.8, 0.9, entity.footprint.height * 0.8), new MeshStandardMaterial({
         color: selection.has(entity.id) ? 0xffc857 : 0xde7d4a, roughness: 0.55, metalness: 0.05,
       }));
       mesh.position.set(entity.position.x + (width - 1) / 2, 0.45 + entity.elevation, entity.position.y + (depth - 1) / 2);
@@ -63,11 +66,19 @@ export class ThreeRoomRenderer {
       const marker = new Mesh(new PlaneGeometry(0.25, 0.25), routeMaterial);
       marker.rotation.x = -Math.PI / 2; marker.position.set(tile.x, 0.055, tile.y); this.world.add(marker);
     });
+    const tallest = Math.max(0, ...layout.walls.map((wall) => wall.height ?? 1.5), ...layout.entities.map((entity) => Math.abs(entity.elevation) + 0.9));
+    this.radius = Math.hypot(layout.grid.width / 2, layout.grid.height / 2, tallest);
+    this.placeCamera();
   }
 
   setCamera(options: Partial<IsometricCameraOptions>): void {
     this.options = { ...this.options, ...options, zoom: Math.max(0.2, Math.min(6, options.zoom ?? this.options.zoom)) };
-    const yaw = this.options.yaw * Math.PI / 180; const elevation = this.options.elevation * Math.PI / 180; const distance = 20;
+    this.placeCamera();
+  }
+  private placeCamera(): void {
+    const yaw = this.options.yaw * Math.PI / 180; const elevation = this.options.elevation * Math.PI / 180;
+    // An orthographic view looks the same from any distance, so stand outside the room and keep all of it between the clip planes.
+    const distance = Math.max(20, this.radius + 1); this.camera.far = Math.max(1_000, distance * 2);
     this.camera.position.set(Math.sin(yaw) * Math.cos(elevation) * distance, Math.sin(elevation) * distance, Math.cos(yaw) * Math.cos(elevation) * distance);
     this.camera.lookAt(0, 0, 0); this.camera.zoom = this.options.zoom; this.camera.updateProjectionMatrix();
   }
@@ -82,7 +93,17 @@ export class ThreeRoomRenderer {
   worldToGrid(point: Vector3): GridPoint { return { x: Math.round(point.x), y: Math.round(point.z) }; }
   destroy(): void {
     if (this.frame !== undefined) cancelAnimationFrame(this.frame);
-    this.renderer?.dispose(); this.renderer?.domElement.remove(); this.world.clear();
+    this.renderer?.dispose(); this.renderer?.domElement.remove(); this.clearWorld();
+  }
+  /** Removes the drawn room and frees its GPU resources, which three.js does not do on removal. */
+  private clearWorld(): void {
+    this.world.traverse((object) => {
+      if (!(object instanceof Mesh)) return;
+      object.geometry.dispose();
+      for (const material of Array.isArray(object.material) ? object.material : [object.material]) material.dispose();
+      if (object instanceof InstancedMesh) object.dispose();
+    });
+    this.world.clear();
   }
   private resize(): void {
     if (!this.host || !this.renderer) return;
