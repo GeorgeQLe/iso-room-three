@@ -93,6 +93,36 @@ export function applyCommand(layout: LayoutDocument, command: EditCommand): Layo
 const key = (point: GridPoint) => `${point.x},${point.y}`;
 const parse = (value: string): GridPoint => { const [x = 0, y = 0] = value.split(",").map(Number); return { x, y }; };
 
+interface OpenEntry { key: string; x: number; y: number; g: number; f: number }
+
+/** Same total order as a full sort of the open set: f, then coordinate key. */
+const before = (a: OpenEntry, b: OpenEntry): boolean => a.f !== b.f ? a.f < b.f : a.key.localeCompare(b.key) < 0;
+
+function heapPush(heap: OpenEntry[], entry: OpenEntry): void {
+  let index = heap.push(entry) - 1;
+  while (index > 0) {
+    const parent = (index - 1) >> 1;
+    if (!before(entry, heap[parent]!)) break;
+    heap[index] = heap[parent]!; index = parent;
+  }
+  heap[index] = entry;
+}
+
+function heapPop(heap: OpenEntry[]): OpenEntry | undefined {
+  const top = heap[0]; const last = heap.pop();
+  if (!heap.length || !last) return top;
+  let index = 0;
+  for (;;) {
+    let child = 2 * index + 1;
+    if (child >= heap.length) break;
+    if (child + 1 < heap.length && before(heap[child + 1]!, heap[child]!)) child += 1;
+    if (!before(heap[child]!, last)) break;
+    heap[index] = heap[child]!; index = child;
+  }
+  heap[index] = last;
+  return top;
+}
+
 export function findPath(layout: LayoutDocument, start: GridPoint, goal: GridPoint): GridPoint[] {
   const floor = new Set(layout.floors.flatMap((region) => region.tiles.map(key)));
   const blocked = new Set<string>();
@@ -105,24 +135,25 @@ export function findPath(layout: LayoutDocument, start: GridPoint, goal: GridPoi
   if (!floor.has(key(start)) || !floor.has(key(goal)) || blocked.has(key(start)) || blocked.has(key(goal))) return [];
   const offsets = [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 0, y: -1 }];
   if (layout.navigation.allowDiagonal) offsets.push({ x: 1, y: 1 }, { x: -1, y: 1 }, { x: -1, y: -1 }, { x: 1, y: -1 });
-  const open = new Set([key(start)]); const came = new Map<string, string>(); const cost = new Map([[key(start), 0]]);
-  while (open.size) {
-    const currentKey = [...open].sort((a, b) => {
-      const pa = parse(a); const pb = parse(b);
-      return (cost.get(a)! + Math.abs(pa.x - goal.x) + Math.abs(pa.y - goal.y))
-        - (cost.get(b)! + Math.abs(pb.x - goal.x) + Math.abs(pb.y - goal.y)) || a.localeCompare(b);
-    })[0]!;
-    if (currentKey === key(goal)) {
-      const route = [currentKey]; while (came.has(route[0]!)) route.unshift(came.get(route[0]!)!); return route.map(parse);
+  const goalKey = key(goal); const estimate = (g: number, tile: GridPoint) => g + Math.abs(tile.x - goal.x) + Math.abs(tile.y - goal.y);
+  const open: OpenEntry[] = []; const came = new Map<string, string>(); const cost = new Map([[key(start), 0]]);
+  heapPush(open, { key: key(start), x: start.x, y: start.y, g: 0, f: estimate(0, start) });
+  while (open.length) {
+    const current = heapPop(open)!; const currentKey = current.key;
+    // Stale entry: a cheaper route to this tile was queued later and already expanded.
+    if (current.g !== cost.get(currentKey)) continue;
+    if (currentKey === goalKey) {
+      const route = [currentKey];
+      for (let previous = came.get(goalKey); previous !== undefined; previous = came.get(previous)) route.push(previous);
+      return route.reverse().map(parse);
     }
-    open.delete(currentKey); const current = parse(currentKey);
     for (const offset of offsets) {
       const next = { x: current.x + offset.x, y: current.y + offset.y }; const nextKey = key(next);
       if (!floor.has(nextKey) || blocked.has(nextKey)) continue;
       if (offset.x && offset.y && layout.navigation.preventCornerCutting
         && (blocked.has(`${current.x + offset.x},${current.y}`) || blocked.has(`${current.x},${current.y + offset.y}`))) continue;
-      const nextCost = cost.get(currentKey)! + (offset.x && offset.y ? Math.SQRT2 : 1);
-      if (nextCost < (cost.get(nextKey) ?? Infinity)) { came.set(nextKey, currentKey); cost.set(nextKey, nextCost); open.add(nextKey); }
+      const nextCost = current.g + (offset.x && offset.y ? Math.SQRT2 : 1);
+      if (nextCost < (cost.get(nextKey) ?? Infinity)) { came.set(nextKey, currentKey); cost.set(nextKey, nextCost); heapPush(open, { key: nextKey, x: next.x, y: next.y, g: nextCost, f: estimate(nextCost, next) }); }
     }
   }
   return [];
