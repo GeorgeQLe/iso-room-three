@@ -102,6 +102,9 @@ export function findPath(layout: LayoutDocument, start: GridPoint, goal: GridPoi
     const height = rotated ? entity.footprint.width : entity.footprint.height;
     for (let x = 0; x < width; x += 1) for (let y = 0; y < height; y += 1) blocked.add(`${entity.position.x + x},${entity.position.y + y}`);
   }
+  for (const zone of layout.zones) {
+    if (zone.accessible === false || layout.navigation.blockedZoneIds?.includes(zone.id)) zone.tiles.forEach((tile) => blocked.add(key(tile)));
+  }
   if (!floor.has(key(start)) || !floor.has(key(goal)) || blocked.has(key(start)) || blocked.has(key(goal))) return [];
   const offsets = [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 0, y: -1 }];
   if (layout.navigation.allowDiagonal) offsets.push({ x: 1, y: 1 }, { x: -1, y: 1 }, { x: -1, y: -1 }, { x: 1, y: -1 });
