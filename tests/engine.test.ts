@@ -39,6 +39,19 @@ describe("Three engine behavior", () => {
     expect(findPath(createEmptyLayout(4, 4), { x: 0, y: 0 }, { x: 3, y: 0 }))
       .toEqual([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 0 }]);
   });
+  it("routes around zones the layout marks as blocked", () => {
+    const layout = createEmptyLayout(3, 2);
+    const direct = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }];
+    const detour = [{ x: 0, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 2, y: 0 }];
+    const zone = { id: "zone.middle", name: "Middle", roomId: "room.main", tiles: [{ x: 1, y: 0 }] };
+    layout.zones = [zone];
+    expect(findPath(layout, direct[0]!, direct[2]!)).toEqual(direct);
+    layout.zones = [{ ...zone, accessible: false }];
+    expect(findPath(layout, direct[0]!, direct[2]!)).toEqual(detour);
+    layout.zones = [{ ...zone, accessible: true }]; layout.navigation.blockedZoneIds = [zone.id];
+    expect(findPath(layout, direct[0]!, direct[2]!)).toEqual(detour);
+    expect(findPath(layout, direct[0]!, direct[1]!)).toEqual([]);
+  });
   it("extends complete floors when a room grows", () => {
     const engine = new IsoRoomThreeEngine(createEmptyLayout(4, 4));
     engine.execute({ type: "room.resize", width: 5, height: 5 });
